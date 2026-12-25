@@ -1,0 +1,142 @@
+name: Build & Release
+
+on:
+  push:
+    branches: ["main"]
+    tags: ["v*"]
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: Build (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows-x86_64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+          - name: macos-arm64
+            os: macos-latest
+            target: aarch64-apple-darwin
+          - name: macos-x86_64
+            os: macos-latest
+            target: x86_64-apple-darwin
+          - name: linux-x86_64
+            os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libfontconfig1-dev libx11-dev libxkbcommon-dev libwayland-dev libdbus-1-dev
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Cargo cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run unit tests (host target)
+        if: matrix.target != 'x86_64-apple-darwin'
+        run: cargo test --lib --bins -- --skip render_all_tabs
+
+      - name: Build release binary
+        run: cargo build --release --target ${{ matrix.target }}
+
+      - name: Package Windows (.exe & .zip)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item "target/${{ matrix.target }}/release/dazi.exe" "dist/dazi-windows-x86_64.exe"
+          Compress-Archive -Path "dist/dazi-windows-x86_64.exe", "README.md", "README.zh-CN.md" -DestinationPath "dist/dazi-windows-x86_64.zip" -Force
+
+      - name: Package macOS (.app + .tar.gz + .dmg)
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p dist
+          APP="dist/Dazi.app"
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          cp "target/${{ matrix.target }}/release/dazi" "$APP/Contents/MacOS/dazi"
+          cat > "$APP/Contents/Info.plist" << 'EOF'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+              <key>CFBundleExecutable</key>
+              <string>dazi</string>
+              <key>CFBundleIdentifier</key>
+              <string>io.dazi.keytracker</string>
+              <key>CFBundleName</key>
+              <string>Dazi</string>
+              <key>CFBundleDisplayName</key>
+              <string>Dazi</string>
+              <key>CFBundleVersion</key>
+              <string>0.1.0</string>
+              <key>CFBundleShortVersionString</key>
+              <string>0.1.0</string>
+              <key>CFBundlePackageType</key>
+              <string>APPL</string>
+              <key>LSMinimumSystemVersion</key>
+              <string>13.0</string>
+              <key>NSHighResolutionCapable</key>
+              <true/>
+              <key>LSUIElement</key>
+              <false/>
+          </dict>
+          </plist>
+          EOF
+          tar -C dist -czf "dist/dazi-${{ matrix.name }}.tar.gz" Dazi.app
+          hdiutil create -volname "Dazi" -srcfolder "$APP" -ov -format UDZO "dist/dazi-${{ matrix.name }}.dmg"
+          rm -rf "$APP"
+
+      - name: Package Linux (.tar.gz)
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p dist/dazi
+          cp "target/${{ matrix.target }}/release/dazi" dist/dazi/dazi
+          cp README.md README.zh-CN.md dist/dazi/
+          tar -C dist -czf "dist/dazi-${{ matrix.name }}.tar.gz" dazi
+          rm -rf dist/dazi
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dazi-${{ matrix.name }}
+          path: dist/*
+
+  release:
+    name: Create GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Publish Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: artifacts/*
