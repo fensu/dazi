@@ -374,6 +374,7 @@ pub fn format_shortcut_with_meta(
 
 /// Builds a canonical shortcut string (e.g. `Ctrl+C`, `Ctrl+Shift+V`, `Alt+Tab`)
 /// when at least one non-Shift modifier (Ctrl, Alt, or Win) is active.
+#[allow(dead_code)]
 pub fn format_shortcut(
     ctrl: bool,
     alt: bool,

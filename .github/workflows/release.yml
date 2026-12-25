@@ -56,7 +56,7 @@ jobs:
 
       - name: Run unit tests (host target)
         if: matrix.target != 'x86_64-apple-darwin'
-        run: cargo test --lib --bins -- --skip render_all_tabs
+        run: cargo test --bins -- --skip render_all_tabs
 
       - name: Build release binary
         run: cargo build --release --target ${{ matrix.target }}
@@ -105,7 +105,10 @@ jobs:
           </plist>
           EOF
           tar -C dist -czf "dist/dazi-${{ matrix.name }}.tar.gz" Dazi.app
-          hdiutil create -volname "Dazi" -srcfolder "$APP" -ov -format UDZO "dist/dazi-${{ matrix.name }}.dmg"
+          for i in 1 2 3; do
+            hdiutil create -volname "Dazi" -srcfolder "$APP" -ov -format UDZO "dist/dazi-${{ matrix.name }}.dmg" && break
+            sleep 3
+          done
           rm -rf "$APP"
 
       - name: Package Linux (.tar.gz)

@@ -490,6 +490,7 @@ mod mac {
 mod linux {
     use super::*;
     use x11rb::protocol::xproto::ConnectionExt;
+    use x11rb::rust_connection::RustConnection;
 
     use crate::keys::{format_shortcut, x11_keycode_to_key_id};
 
@@ -503,7 +504,7 @@ mod linux {
         paused: Arc<AtomicBool>,
         waker: Arc<OnceLock<Waker>>,
     ) {
-        let Ok((conn, _)) = x11rb::connect(None) else {
+        let Ok((conn, _)) = RustConnection::connect(None) else {
             return;
         };
 
