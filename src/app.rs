@@ -1,6 +1,8 @@
 //! Main CPUI application: tray & single-instance lifecycle, live recording, i18n, and 5-tab UI.
 
 use std::fmt::Display;
+use std::path::PathBuf;
+use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 use chrono::{Datelike, Local, NaiveDate, Timelike};
@@ -24,6 +26,10 @@ use crate::ui_charts::{
     draw_alphabet_chart, draw_hourly_chart, draw_labeled_bar_chart, draw_year_heatmap, heat_color,
 };
 use crate::ui_keyboard::draw_keyboard_heatmap;
+use crate::updater::{
+    CURRENT_VERSION, RELEASES_URL, REPO_URL, ReleaseInfo, UpdateOutcome, open_url, reveal_path,
+    spawn_check_update, spawn_download_asset,
+};
 
 const APP_ID: &str = "io.dazi.keytracker";
 const GLOBAL_HOTKEY: &str = "ctrl-alt-k";
@@ -42,6 +48,17 @@ enum ScopeRange {
     SelectedDay,
     Last7Days,
     WholeYear,
+}
+
+#[derive(Debug, Clone)]
+enum UpdateUiState {
+    Idle,
+    Checking,
+    UpToDate(String),
+    Available(ReleaseInfo),
+    Downloading(ReleaseInfo),
+    Downloaded(PathBuf),
+    Error(String),
 }
 
 pub struct DaziApp {
@@ -64,6 +81,8 @@ pub struct DaziApp {
     sort_alphabet_by_freq: bool,
     autostart_enabled: bool,
     status_notice: Option<(String, Instant)>,
+    update_state: UpdateUiState,
+    update_rx: Option<Receiver<UpdateOutcome>>,
 
     // Maintenance timestamps
     last_flush: Instant,
@@ -103,6 +122,8 @@ impl DaziApp {
             sort_alphabet_by_freq: false,
             autostart_enabled: autostart::is_enabled(),
             status_notice: None,
+            update_state: UpdateUiState::Idle,
+            update_rx: None,
             last_flush: Instant::now(),
             last_tray_total: today_total,
             last_tray_paused: false,
@@ -1256,6 +1277,197 @@ impl DaziApp {
             ui.text(lang.privacy_note()).text_sm().muted();
         });
 
+        // Version Update & About / Rights 2-column row
+        ui.grid_cols(2)
+            .w_fill()
+            .gap(12)
+            .items_stretch()
+            .children(|ui| {
+                // Left: Manual Version Update Card
+                ui.card().gap(10).children(|ui| {
+                    ui.row().w_fill().items_center().gap(8).children(|ui| {
+                        let accent = ui.theme().accent;
+                        ui.icon(IconName::Refresh).size(16).text_color(accent);
+                        ui.heading(lang.update_card_title());
+                        ui.spacer();
+                        ui.badge(format_args!("v{CURRENT_VERSION}"));
+                    });
+
+                    ui.text(lang.update_manual_hint()).text_sm().muted();
+
+                    // Status banner & action buttons
+                    let mut trigger_check = false;
+                    let mut trigger_download: Option<ReleaseInfo> = None;
+
+                    match &self.update_state {
+                        UpdateUiState::Idle => {
+                            ui.row().gap(8).items_center().children(|ui| {
+                                if ui
+                                    .button(lang.btn_check_update())
+                                    .icon(IconName::Refresh)
+                                    .primary()
+                                    .clicked()
+                                {
+                                    trigger_check = true;
+                                }
+                                if ui.button(lang.btn_open_releases()).outline().clicked() {
+                                    open_url(RELEASES_URL);
+                                }
+                            });
+                        }
+                        UpdateUiState::Checking => {
+                            ui.row().gap(8).items_center().children(|ui| {
+                                ui.spinner();
+                                ui.text(lang.btn_checking()).text_sm().muted();
+                            });
+                        }
+                        UpdateUiState::UpToDate(ver) => {
+                            ui.badge(lang.update_up_to_date(ver)).success();
+                            ui.row().gap(8).items_center().children(|ui| {
+                                if ui
+                                    .button(lang.btn_check_update())
+                                    .icon(IconName::Refresh)
+                                    .outline()
+                                    .clicked()
+                                {
+                                    trigger_check = true;
+                                }
+                                if ui.button(lang.btn_open_releases()).ghost().clicked() {
+                                    open_url(RELEASES_URL);
+                                }
+                            });
+                        }
+                        UpdateUiState::Available(info) => {
+                            let info_clone = info.clone();
+                            ui.badge(lang.update_available(&info.version)).primary();
+                            if !info.notes.is_empty() {
+                                ui.text(&info.notes).text_sm().muted();
+                            }
+                            ui.row().gap(8).items_center().children(|ui| {
+                                if info.asset_url.is_some()
+                                    && ui
+                                        .button(lang.btn_download_installer())
+                                        .icon(IconName::Download)
+                                        .primary()
+                                        .clicked()
+                                {
+                                    trigger_download = Some(info_clone.clone());
+                                }
+                                if ui.button(lang.btn_open_releases()).outline().clicked() {
+                                    open_url(&info_clone.html_url);
+                                }
+                            });
+                        }
+                        UpdateUiState::Downloading(info) => {
+                            ui.row().gap(8).items_center().children(|ui| {
+                                ui.spinner();
+                                ui.text(format_args!(
+                                    "{} ({})",
+                                    lang.btn_downloading(),
+                                    info.asset_name.as_deref().unwrap_or(&info.tag)
+                                ))
+                                .text_sm()
+                                .muted();
+                            });
+                        }
+                        UpdateUiState::Downloaded(path) => {
+                            let path_clone = path.clone();
+                            let p_str = path.display().to_string();
+                            ui.badge(lang.update_downloaded(&p_str)).success();
+                            ui.row().gap(8).items_center().children(|ui| {
+                                if ui
+                                    .button(lang.btn_reveal_download())
+                                    .icon(IconName::History)
+                                    .primary()
+                                    .clicked()
+                                {
+                                    reveal_path(&path_clone);
+                                }
+                                if ui
+                                    .button(lang.btn_check_update())
+                                    .icon(IconName::Refresh)
+                                    .outline()
+                                    .clicked()
+                                {
+                                    trigger_check = true;
+                                }
+                            });
+                        }
+                        UpdateUiState::Error(err) => {
+                            ui.text(lang.update_failed(err)).text_sm().muted();
+                            ui.row().gap(8).items_center().children(|ui| {
+                                if ui
+                                    .button(lang.btn_check_update())
+                                    .icon(IconName::Refresh)
+                                    .outline()
+                                    .clicked()
+                                {
+                                    trigger_check = true;
+                                }
+                                if ui.button(lang.btn_open_releases()).ghost().clicked() {
+                                    open_url(RELEASES_URL);
+                                }
+                            });
+                        }
+                    }
+
+                    if trigger_check {
+                        self.update_state = UpdateUiState::Checking;
+                        self.update_rx = Some(spawn_check_update(ui.waker()));
+                    } else if let Some(info) = trigger_download
+                        && let (Some(url), Some(name)) =
+                            (info.asset_url.clone(), info.asset_name.clone())
+                    {
+                        let dest = self.storage.root_dir().join("updates").join(&name);
+                        self.update_state = UpdateUiState::Downloading(info);
+                        self.update_rx = Some(spawn_download_asset(url, dest, ui.waker()));
+                    }
+                });
+
+                // Right: About & User Rights Card
+                ui.card().gap(8).children(|ui| {
+                    ui.row().w_fill().items_center().gap(8).children(|ui| {
+                        let accent = ui.theme().accent;
+                        ui.icon(IconName::Info).size(16).text_color(accent);
+                        ui.heading(lang.about_card_title());
+                        ui.spacer();
+                        ui.badge("MIT License");
+                    });
+
+                    ui.text(format_args!(
+                        "{} · {}",
+                        lang.current_version_label(CURRENT_VERSION),
+                        lang.about_tagline()
+                    ))
+                    .text_sm();
+
+                    for item in lang.about_rights_items() {
+                        ui.text(item).text_sm().muted();
+                    }
+
+                    ui.row().gap(8).items_center().children(|ui| {
+                        if ui
+                            .button(lang.btn_github_repo())
+                            .icon(IconName::ArrowUpRight)
+                            .small()
+                            .outline()
+                            .clicked()
+                        {
+                            open_url(REPO_URL);
+                        }
+                        if ui
+                            .button(lang.btn_open_releases())
+                            .icon(IconName::Download)
+                            .small()
+                            .ghost()
+                            .clicked()
+                        {
+                            open_url(RELEASES_URL);
+                        }
+                    });
+                });
+            });
+
         if settings_changed {
             self.save_settings();
         }
@@ -1334,6 +1546,19 @@ impl App for DaziApp {
         while let Ok(ev) = self.hook.rx.try_recv() {
             self.store.record_now(&ev, track_apps);
             received += 1;
+        }
+
+        // Poll manual update check / download result if active.
+        if let Some(ref rx) = self.update_rx
+            && let Ok(outcome) = rx.try_recv()
+        {
+            self.update_rx = None;
+            self.update_state = match outcome {
+                UpdateOutcome::UpToDate { latest } => UpdateUiState::UpToDate(latest),
+                UpdateOutcome::Available(info) => UpdateUiState::Available(info),
+                UpdateOutcome::Downloaded(path) => UpdateUiState::Downloaded(path),
+                UpdateOutcome::Error(err) => UpdateUiState::Error(err),
+            };
         }
 
         // Handle macOS Dock reopen or second-launch activation.

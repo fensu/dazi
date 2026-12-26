@@ -32,6 +32,7 @@ Dazi quietly records how you spend your time on the keyboard — with **zero GPU
 - **Shortcut & Foreground App Stats**: Automatically tracks `Ctrl+C` / `Cmd+C`, `Ctrl+V`, `Ctrl+Z`, `Ctrl+S`, `Alt+Tab`, etc., plus optional foreground process names (`Code.exe`, `chrome.exe` — never window titles).
 - **Year in Review & CSV Export**: Monthly trend, weekday vs. weekend rhythm, longest streak, estimated finger travel distance, A4 page equivalent, and one-click annual CSV export.
 - **Built-in i18n (4 Languages)**: Switch instantly in Settings between **简体中文**, **English**, **日本語**, and **한국어** (window title, charts, and system tray menu all update live).
+- **Manual Version Update & About**: Opt-in "Check for Updates" in Settings queries GitHub Releases only when clicked (downloads matching OS package or opens the release page), alongside an About & User Rights card (MIT License).
 - **Silent Background & Login Autostart**: Single-instance tray app. Closing the window hides it to the tray; toggle anytime with **`Ctrl+Alt+K`**. One-click silent launch at login (`--silent`).
 
 <p align="center">
@@ -41,8 +42,8 @@ Dazi quietly records how you spend your time on the keyboard — with **zero GPU
 
 ## Privacy & Zero-Network Guarantee
 
-Dazi is **100% local and offline**:
-- Contains **no HTTP client, telemetry, analytics, or update checker**.
+Dazi is **100% local and offline** by default:
+- Contains **no background HTTP client, telemetry, analytics, or auto-updater**. (Only clicking the manual **Check for Updates** button in Settings queries GitHub Releases via the OS `curl` command.)
 - Runtime verification confirms **0 TCP connections** and **0 UDP endpoints**.
 - **Never records typed text, sentences, passwords, or window titles** — only aggregate numeric counters stored locally as plain JSON:
   - Windows: `%LOCALAPPDATA%\dazi\data\<year>.json`

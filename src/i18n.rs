@@ -1463,4 +1463,179 @@ impl Language {
             (_, other) => other,
         }
     }
+
+    // ---- Version Update & About / Rights ----
+
+    pub fn update_card_title(self) -> &'static str {
+        match self {
+            Language::Zh => "版本与更新",
+            Language::En => "Version & Updates",
+            Language::Ja => "バージョンと更新",
+            Language::Ko => "버전 및 업데이트",
+        }
+    }
+
+    pub fn current_version_label(self, ver: &str) -> String {
+        match self {
+            Language::Zh => format!("当前版本：v{ver}"),
+            Language::En => format!("Current version: v{ver}"),
+            Language::Ja => format!("現在のバージョン：v{ver}"),
+            Language::Ko => format!("현재 버전: v{ver}"),
+        }
+    }
+
+    pub fn update_manual_hint(self) -> &'static str {
+        match self {
+            Language::Zh => "平时 0 后台联网，仅在您手动点击「检查更新」时查询 GitHub Releases。",
+            Language::En => "Zero background network traffic. Checks GitHub Releases only when you click below.",
+            Language::Ja => "バックグラウンド通信ゼロ。下のボタンを押した時だけ GitHub Releases を確認します。",
+            Language::Ko => "백그라운드 통신 없음. 아래 버튼을 누를 때만 GitHub Releases를 확인합니다.",
+        }
+    }
+
+    pub fn btn_check_update(self) -> &'static str {
+        match self {
+            Language::Zh => "检查更新",
+            Language::En => "Check for Updates",
+            Language::Ja => "更新を確認",
+            Language::Ko => "업데이트 확인",
+        }
+    }
+
+    pub fn btn_checking(self) -> &'static str {
+        match self {
+            Language::Zh => "正在检查...",
+            Language::En => "Checking...",
+            Language::Ja => "確認中...",
+            Language::Ko => "확인 중...",
+        }
+    }
+
+    pub fn btn_downloading(self) -> &'static str {
+        match self {
+            Language::Zh => "正在下载...",
+            Language::En => "Downloading...",
+            Language::Ja => "ダウンロード中...",
+            Language::Ko => "다운로드 중...",
+        }
+    }
+
+    pub fn btn_download_installer(self) -> &'static str {
+        match self {
+            Language::Zh => "下载安装包",
+            Language::En => "Download Package",
+            Language::Ja => "パッケージを取得",
+            Language::Ko => "설치 파일 받기",
+        }
+    }
+
+    pub fn btn_open_releases(self) -> &'static str {
+        match self {
+            Language::Zh => "查看版本页",
+            Language::En => "View Releases",
+            Language::Ja => "リリースページ",
+            Language::Ko => "릴리스 페이지",
+        }
+    }
+
+    pub fn btn_reveal_download(self) -> &'static str {
+        match self {
+            Language::Zh => "打开安装包位置",
+            Language::En => "Show in Folder",
+            Language::Ja => "保存先を開く",
+            Language::Ko => "폴더에서 보기",
+        }
+    }
+
+    pub fn update_up_to_date(self, ver: &str) -> String {
+        match self {
+            Language::Zh => format!("已是最新版本 (v{ver})"),
+            Language::En => format!("You're up to date (v{ver})"),
+            Language::Ja => format!("最新バージョンです (v{ver})"),
+            Language::Ko => format!("최신 버전입니다 (v{ver})"),
+        }
+    }
+
+    pub fn update_available(self, ver: &str) -> String {
+        match self {
+            Language::Zh => format!("发现新版本 v{ver}"),
+            Language::En => format!("New version available: v{ver}"),
+            Language::Ja => format!("新しいバージョン v{ver} があります"),
+            Language::Ko => format!("새 버전 v{ver} 사용 가능"),
+        }
+    }
+
+    pub fn update_downloaded(self, path: &str) -> String {
+        match self {
+            Language::Zh => format!("安装包已下载：{path}（退出当前程序后替换或安装即可）"),
+            Language::En => format!("Downloaded: {path} (quit current app to replace/install)"),
+            Language::Ja => format!("保存完了：{path}（終了後に置き換え・インストールしてください）"),
+            Language::Ko => format!("다운로드 완료: {path} (종료 후 교체/설치하세요)"),
+        }
+    }
+
+    pub fn update_failed(self, err: &str) -> String {
+        match self {
+            Language::Zh => format!("检查/下载失败：{err}"),
+            Language::En => format!("Update check failed: {err}"),
+            Language::Ja => format!("更新確認に失敗：{err}"),
+            Language::Ko => format!("업데이트 확인 실패: {err}"),
+        }
+    }
+
+    pub fn about_card_title(self) -> &'static str {
+        match self {
+            Language::Zh => "关于与权益声明",
+            Language::En => "About & User Rights",
+            Language::Ja => "このアプリと権利について",
+            Language::Ko => "정보 및 권리 안내",
+        }
+    }
+
+    pub fn about_tagline(self) -> &'static str {
+        match self {
+            Language::Zh => "基于 Rust + CPUI 构建的极简本地键盘统计工具，纯 CPU 渲染，零 GPU 占用。",
+            Language::En => "Minimalist local keystroke tracker built with Rust + CPUI. Pure CPU rendering, zero GPU.",
+            Language::Ja => "Rust + CPUI 製・CPU 描画の軽量ローカルタイピング統計ツール（GPU 不要）。",
+            Language::Ko => "Rust + CPUI 기반 초경량 로컬 키보드 통계 도구 (순수 CPU 렌더링, GPU 미사용).",
+        }
+    }
+
+    pub fn about_rights_items(self) -> [&'static str; 4] {
+        match self {
+            Language::Zh => [
+                "• 开源许可：采用 MIT License 协议开源，个人与商业均可免费使用、修改与分发。",
+                "• 数据归属：所有统计数据 100% 归您个人所有，以本地明文 JSON 存储，随时可导出或删除。",
+                "• 隐私权益：绝不采集、上传或共享任何输入文字、密码或窗口标题，无广告、无订阅、无追踪。",
+                "• 免责声明：软件按「现状 (AS IS)」提供，作者不对因使用或数据丢失造成的间接损失承担责任。",
+            ],
+            Language::En => [
+                "• Open Source: Licensed under MIT License — free for personal & commercial use, modification, and distribution.",
+                "• Data Ownership: 100% of your stats belong to you in local plain JSON — export or delete anytime.",
+                "• Privacy Rights: Never collects typed text, passwords, or window titles. No ads, no subscriptions, no tracking.",
+                "• Disclaimer: Provided \"AS IS\" without warranty of any kind.",
+            ],
+            Language::Ja => [
+                "• オープンソース：MIT License 準拠。個人・商用を問わず無料で使用・改変・再配布できます。",
+                "• データの所有権：統計データは 100% ローカル JSON として保存され、いつでも出力・削除可能です。",
+                "• プライバシー：入力文字・パスワード・ウィンドウタイトルは一切収集せず、広告・追跡もありません。",
+                "• 免責事項：本ソフトは無保証（AS IS）で提供されます。",
+            ],
+            Language::Ko => [
+                "• 오픈소스: MIT License로 제공되며 개인·상업적 용도 모두 무료로 사용·수정·배포할 수 있습니다.",
+                "• 데이터 소유권: 모든 통계는 로컬 JSON으로 100% 사용자 소유이며 언제든 내보내거나 삭제할 수 있습니다.",
+                "• 개인정보 권리: 입력 문자·비밀번호·창 제목을 수집하지 않으며 광고·구독·추적이 없습니다.",
+                "• 면책 조항: 본 소프트웨어는 어떠한 보증 없이 \"있는 그대로(AS IS)\" 제공됩니다.",
+            ],
+        }
+    }
+
+    pub fn btn_github_repo(self) -> &'static str {
+        match self {
+            Language::Zh => "GitHub 仓库",
+            Language::En => "GitHub Repo",
+            Language::Ja => "GitHub リポジトリ",
+            Language::Ko => "GitHub 저장소",
+        }
+    }
 }

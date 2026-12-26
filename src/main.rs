@@ -10,6 +10,7 @@ mod model;
 mod storage;
 mod ui_charts;
 mod ui_keyboard;
+mod updater;
 
 use cpui_desktop::{Acquired, SingleInstance};
 
