@@ -24,20 +24,17 @@ jobs:
         include:
           - name: windows-x86_64
             os: windows-latest
-            target: x86_64-pc-windows-msvc
-          - name: macos-arm64
-            os: macos-latest
-            target: aarch64-apple-darwin
-          - name: macos-x86_64
-            os: macos-latest
-            target: x86_64-apple-darwin
+            targets: x86_64-pc-windows-msvc
+          - name: macos
+            os: macos-15
+            targets: aarch64-apple-darwin, x86_64-apple-darwin
           - name: linux-x86_64
             os: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
+            targets: x86_64-unknown-linux-gnu
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
@@ -49,34 +46,36 @@ jobs:
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          targets: ${{ matrix.targets }}
 
       - name: Cargo cache
         uses: Swatinem/rust-cache@v2
 
-      - name: Run unit tests (host target)
-        if: matrix.target != 'x86_64-apple-darwin'
+      - name: Run unit tests
         run: cargo test --bins -- --skip render_all_tabs
 
-      - name: Build release binary
-        run: cargo build --release --target ${{ matrix.target }}
-
-      - name: Package Windows (.exe & .zip)
+      - name: Build & Package Windows (.exe & .zip)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
+          cargo build --release --target x86_64-pc-windows-msvc
           New-Item -ItemType Directory -Force dist | Out-Null
-          Copy-Item "target/${{ matrix.target }}/release/dazi.exe" "dist/dazi-windows-x86_64.exe"
+          Copy-Item "target/x86_64-pc-windows-msvc/release/dazi.exe" "dist/dazi-windows-x86_64.exe"
           Compress-Archive -Path "dist/dazi-windows-x86_64.exe", "README.md", "README.zh-CN.md" -DestinationPath "dist/dazi-windows-x86_64.zip" -Force
 
-      - name: Package macOS (.app + .tar.gz + .dmg)
+      - name: Build & Package macOS (arm64 + x86_64 .app/.tar.gz/.dmg)
         if: runner.os == 'macOS'
         run: |
           mkdir -p dist
-          APP="dist/Dazi.app"
-          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-          cp "target/${{ matrix.target }}/release/dazi" "$APP/Contents/MacOS/dazi"
-          cat > "$APP/Contents/Info.plist" << 'EOF'
+          for ARCH_PAIR in "aarch64-apple-darwin:macos-arm64" "x86_64-apple-darwin:macos-x86_64"; do
+            TARGET="${ARCH_PAIR%%:*}"
+            LABEL="${ARCH_PAIR##*:}"
+            cargo build --release --target "$TARGET"
+            APP="dist/Dazi.app"
+            rm -rf "$APP"
+            mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+            cp "target/$TARGET/release/dazi" "$APP/Contents/MacOS/dazi"
+            cat > "$APP/Contents/Info.plist" << 'EOF'
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0">
@@ -104,24 +103,26 @@ jobs:
           </dict>
           </plist>
           EOF
-          tar -C dist -czf "dist/dazi-${{ matrix.name }}.tar.gz" Dazi.app
-          for i in 1 2 3; do
-            hdiutil create -volname "Dazi" -srcfolder "$APP" -ov -format UDZO "dist/dazi-${{ matrix.name }}.dmg" && break
-            sleep 3
+            tar -C dist -czf "dist/dazi-${LABEL}.tar.gz" Dazi.app
+            for i in 1 2 3; do
+              hdiutil create -volname "Dazi" -srcfolder "$APP" -ov -format UDZO "dist/dazi-${LABEL}.dmg" && break
+              sleep 3
+            done
+            rm -rf "$APP"
           done
-          rm -rf "$APP"
 
-      - name: Package Linux (.tar.gz)
+      - name: Build & Package Linux (.tar.gz)
         if: runner.os == 'Linux'
         run: |
+          cargo build --release --target x86_64-unknown-linux-gnu
           mkdir -p dist/dazi
-          cp "target/${{ matrix.target }}/release/dazi" dist/dazi/dazi
+          cp "target/x86_64-unknown-linux-gnu/release/dazi" dist/dazi/dazi
           cp README.md README.zh-CN.md dist/dazi/
-          tar -C dist -czf "dist/dazi-${{ matrix.name }}.tar.gz" dazi
+          tar -C dist -czf "dist/dazi-linux-x86_64.tar.gz" dazi
           rm -rf dist/dazi
 
       - name: Upload build artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: dazi-${{ matrix.name }}
           path: dist/*
@@ -133,7 +134,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Download all artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v6
         with:
           path: artifacts
           merge-multiple: true
