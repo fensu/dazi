@@ -104,6 +104,7 @@ pub struct DaziApp {
     last_tray_update: Instant,
     pending_retheme: bool,
     pending_relocale: bool,
+    pending_quit_from_close: bool,
 }
 
 impl DaziApp {
@@ -152,6 +153,7 @@ impl DaziApp {
             last_tray_update: Instant::now() - Duration::from_secs(10),
             pending_retheme: false,
             pending_relocale: false,
+            pending_quit_from_close: false,
         }
     }
 
@@ -1296,6 +1298,16 @@ impl DaziApp {
                     }
 
                     if ui
+                        .switch(
+                            &mut self.settings.close_to_tray,
+                            lang.switch_close_to_tray(),
+                        )
+                        .changed()
+                    {
+                        settings_changed = true;
+                    }
+
+                    if ui
                         .switch(&mut self.settings.track_apps, lang.switch_track_apps())
                         .changed()
                     {
@@ -1367,7 +1379,9 @@ impl DaziApp {
                         });
                     });
 
-                    ui.text(lang.tray_close_tip()).text_sm().muted();
+                    ui.text(lang.close_behavior_tip(self.settings.close_to_tray))
+                        .text_sm()
+                        .muted();
                 });
             });
 
@@ -1710,6 +1724,9 @@ impl App for DaziApp {
 
     fn close_requested(&mut self, _window: Window) -> bool {
         self.flush_now();
+        if !self.settings.close_to_tray || !self.tray_available {
+            self.pending_quit_from_close = true;
+        }
         true
     }
 
@@ -1916,8 +1933,8 @@ impl App for DaziApp {
             self.flush_now();
         }
 
-        // If the system has no tray area, quit cleanly when the last window closes.
-        if !self.tray_available && app.windows().is_empty() {
+        // Quit cleanly if user disabled close-to-tray (or system has no tray area) and closed the window.
+        if (self.pending_quit_from_close || !self.tray_available) && app.windows().is_empty() {
             self.flush_now();
             app.quit();
         }

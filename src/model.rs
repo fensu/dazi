@@ -220,6 +220,10 @@ pub struct AppSettings {
     /// Continuous active typing threshold in minutes before sending a rest reminder.
     #[serde(default = "default_rest_mins")]
     pub rest_reminder_mins: u32,
+    /// When true (default), clicking the window close button minimizes to the system tray / status bar
+    /// instead of quitting the application.
+    #[serde(default = "default_true")]
+    pub close_to_tray: bool,
 }
 
 fn default_true() -> bool {
@@ -311,6 +315,7 @@ impl Default for AppSettings {
             device_id: default_device_id(),
             rest_reminder_enabled: false,
             rest_reminder_mins: 45,
+            close_to_tray: true,
         }
     }
 }

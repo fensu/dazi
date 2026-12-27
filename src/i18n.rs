@@ -1310,12 +1310,41 @@ impl Language {
         }
     }
 
-    pub fn tray_close_tip(self) -> &'static str {
+    pub fn switch_close_to_tray(self) -> &'static str {
         match self {
-            Language::Zh => "提示：点击窗口关闭按钮会将窗口隐藏到托盘继续默默记录，右键托盘图标可彻底退出。",
-            Language::En => "Tip: Closing the window hides it to the system tray while recording continues. Right-click the tray icon to quit.",
-            Language::Ja => "ヒント：ウィンドウを閉じてもトレイに常駐して記録を続けます。完全終了はトレイを右クリックしてください。",
-            Language::Ko => "팁: 창을 닫아도 트레이에서 조용히 기록이 계속됩니다. 완전히 종료하려면 트레이 아이콘을 우클릭하세요.",
+            Language::Zh => "关闭窗口时缩小到托盘 / 状态栏（不退出）",
+            Language::En => "Minimize to tray / status bar on close",
+            Language::Ja => "閉じる時にトレイ／ステータスバーへ最小化",
+            Language::Ko => "닫기 시 트레이/상태 표시줄로 최소화",
+        }
+    }
+
+    pub fn close_behavior_tip(self, close_to_tray: bool) -> &'static str {
+        match (self, close_to_tray) {
+            (Language::Zh, true) => {
+                "当前：点击关闭按钮会隐藏到托盘/状态栏继续默默记录，右键托盘图标可彻底退出。"
+            }
+            (Language::Zh, false) => {
+                "当前：点击关闭按钮将直接保存数据并退出程序（停止后台统计）。"
+            }
+            (Language::En, true) => {
+                "Closing the window hides it to the tray / status bar while recording continues. Right-click the tray icon to quit."
+            }
+            (Language::En, false) => {
+                "Closing the window saves your data and quits the application immediately."
+            }
+            (Language::Ja, true) => {
+                "閉じるボタンでトレイ／ステータスバーに常駐して記録を継続します。完全終了はトレイを右クリックしてください。"
+            }
+            (Language::Ja, false) => {
+                "閉じるボタンを押すとデータを保存してアプリを完全に終了します。"
+            }
+            (Language::Ko, true) => {
+                "닫기 버튼을 누르면 트레이/상태 표시줄로 숨겨져 기록을 계속합니다. 완전 종료는 트레이 아이콘을 우클릭하세요."
+            }
+            (Language::Ko, false) => {
+                "닫기 버튼을 누르면 데이터를 저장하고 프로그램을 바로 종료합니다."
+            }
         }
     }
 
