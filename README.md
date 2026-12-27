@@ -29,15 +29,17 @@ Dazi quietly records how you spend your time on the keyboard — with **zero GPU
 - **Annual Contribution Heatmap**: GitHub-style 53×7 daily calendar heatmap with 4 color palettes (Emerald, Ocean, Amber, Violet). Hover any day to preview; click any day to inspect its 24-hour breakdown.
 - **24-Hour Activity Chart**: See which hours of the day you type the most, distinct active typing minutes, earliest-to-latest active span (`09:00 → 21:53`), and peak typing speed (KPM).
 - **Full Keyboard Heatmap & A–Z Frequency**: Proportional 75% ANSI keyboard with log-scaled keycap heat colors, A–Z frequency chart (alphabetical or sorted), Top 10 keys, category breakdown, and Left/Right hand balance.
-- **Shortcut & Foreground App Stats**: Automatically tracks `Ctrl+C` / `Cmd+C`, `Ctrl+V`, `Ctrl+Z`, `Ctrl+S`, `Alt+Tab`, etc., plus optional foreground process names (`Code.exe`, `chrome.exe` — never window titles).
-- **Year in Review & CSV Export**: Monthly trend, weekday vs. weekend rhythm, longest streak, estimated finger travel distance, A4 page equivalent, and one-click annual CSV export.
+- **Shortcut & Foreground App Stats**: Automatically tracks `Ctrl+C` / `Cmd+C`, `Ctrl+V`, `Ctrl+Z`, `Ctrl+S`, `Alt+Tab`, etc., plus optional foreground app names on **Windows & macOS** (never window titles) and an **App Blacklist** to ignore games (`cs2.exe`, `GenshinImpact.exe`, etc.).
+- **Year in Review, CSV & Annual Poster PNG**: Monthly trend, weekday vs. weekend rhythm, longest streak, estimated finger travel distance, A4 page equivalent, CSV export, and **one-click 2x Retina Annual Poster PNG export**.
+- **Conflict-Free Multi-Device Sync**: Point the data folder to OneDrive / iCloud / Syncthing via native folder picker; each computer writes `<year>-<device>.json` independently and merges automatically on load.
+- **Gentle Wrist-Rest Reminder**: Optional (off by default) silent OS notification via `cpui-notify` after sustained continuous typing.
 - **Built-in i18n (4 Languages)**: Switch instantly in Settings between **简体中文**, **English**, **日本語**, and **한국어** (window title, charts, and system tray menu all update live).
 - **Manual Version Update & About**: Opt-in "Check for Updates" in Settings queries GitHub Releases only when clicked (downloads matching OS package or opens the release page), alongside an About & User Rights card (MIT License).
-- **Silent Background & Login Autostart**: Single-instance tray app. Closing the window hides it to the tray; toggle anytime with **`Ctrl+Alt+K`**. One-click silent launch at login (`--silent`).
+- **Silent Background & Login Autostart**: Single-instance tray app with native `.ico`/`.icns` icons. Closing the window hides it to the tray; toggle anytime with **`Ctrl+Alt+K`**. One-click silent launch at login (`--silent`).
 
 <p align="center">
   <img src="docs/images/zh_year_light.png" width="49%" alt="Year in Review">
-  <img src="docs/images/ja_settings_light.png" width="49%" alt="Settings & Multi-language i18n (Japanese)">
+  <img src="docs/images/zh_poster_dark.png" width="49%" alt="Exported Annual Poster PNG">
 </p>
 
 ## Privacy & Zero-Network Guarantee
@@ -67,7 +69,7 @@ Prebuilt binaries for **Windows (`.exe` / `.zip`)**, **macOS Apple Silicon & Int
 
 - **Windows**: No administrator/UAC permission required. Global keystroke tracking (`WH_KEYBOARD_LL`) and silent startup (`HKCU\...\Run` with `--silent`) work out of the box for standard user accounts.
 - **macOS**: Uses a listen-only `CGEventTap`. On first launch, grant permission in **System Settings → Privacy & Security → Input Monitoring** (or Accessibility). Silent login autostart uses `~/Library/LaunchAgents/io.dazi.keytracker.plist`.
-- **Linux**: Uses X11 keymap polling (`x11rb`) with no root required. Silent login autostart uses `~/.config/autostart/dazi.desktop`.
+- **Linux**: Supports **native Wayland** (GNOME, KDE, Hyprland, Sway) via `/dev/input/event*` (`evdev`) when your user is in the `input` group (`sudo usermod -aG input $USER` and re-login), and automatically falls back to X11/XWayland (`x11rb`) with zero permissions required. Silent login autostart uses `~/.config/autostart/dazi.desktop`.
 
 ## Build from Source
 

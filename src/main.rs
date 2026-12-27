@@ -7,6 +7,8 @@ mod i18n;
 mod icon;
 mod keys;
 mod model;
+mod png;
+mod poster;
 mod storage;
 mod ui_charts;
 mod ui_keyboard;
@@ -16,7 +18,6 @@ use cpui_desktop::{Acquired, SingleInstance};
 
 use crate::app::DaziApp;
 use crate::hook::start_keyboard_hook;
-use crate::model::StatsStore;
 use crate::storage::Storage;
 
 const APP_ID: &str = "io.dazi.keytracker";
@@ -30,11 +31,12 @@ fn main() -> Result<(), cpui::Error> {
         Err(_) => None,
     };
 
-    let storage = Storage::new();
+    let mut storage = Storage::new();
     let settings = storage.load_settings();
-    let years = storage.load_all_years();
-    let store = StatsStore::new(years);
-    let hook = start_keyboard_hook(settings.track_apps);
+    storage.apply_custom_data_dir(settings.custom_data_dir.as_deref());
+    let store = storage.load_store(&settings.device_id);
+    let resolve_app = settings.track_apps || !settings.ignored_apps.is_empty();
+    let hook = start_keyboard_hook(resolve_app);
 
     let app = DaziApp::new(storage, store, settings, hook, instance, start_silent);
     let options = app.main_window_options();

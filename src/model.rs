@@ -99,6 +99,35 @@ impl DayRecord {
             .max_by_key(|&(_, &c)| c)
             .map(|(h, &c)| (h, c))
     }
+
+    /// Merges another device's record for the same calendar day into this record.
+    pub fn merge_from(&mut self, other: &DayRecord) {
+        self.total += other.total;
+        for h in 0..24 {
+            self.hourly[h] += other.hourly[h];
+            self.hourly_active_mins[h] = self.hourly_active_mins[h]
+                .saturating_add(other.hourly_active_mins[h])
+                .min(60);
+        }
+        self.first_minute = match (self.first_minute, other.first_minute) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+        self.last_minute = match (self.last_minute, other.last_minute) {
+            (Some(a), Some(b)) => Some(a.max(b)),
+            (a, b) => a.or(b),
+        };
+        self.peak_kpm = self.peak_kpm.max(other.peak_kpm);
+        for (k, &v) in &other.keys {
+            *self.keys.entry(k.clone()).or_insert(0) += v;
+        }
+        for (k, &v) in &other.shortcuts {
+            *self.shortcuts.entry(k.clone()).or_insert(0) += v;
+        }
+        for (k, &v) in &other.apps {
+            *self.apps.entry(k.clone()).or_insert(0) += v;
+        }
+    }
 }
 
 /// One year of daily records, persisted to `<year>.json`.
@@ -176,6 +205,21 @@ pub struct AppSettings {
     pub enable_global_shortcut: bool,
     #[serde(default = "default_daily_goal")]
     pub daily_goal: u64,
+    /// Process names ignored from keystroke counting (e.g. games like `cs2.exe`).
+    #[serde(default)]
+    pub ignored_apps: Vec<String>,
+    /// Optional user-chosen sync folder (e.g. OneDrive / iCloud / Syncthing) for `<year>-<device>.json`.
+    #[serde(default)]
+    pub custom_data_dir: Option<String>,
+    /// Sanitized identifier for this machine so multiple devices never overwrite each other's files.
+    #[serde(default = "default_device_id")]
+    pub device_id: String,
+    /// Optional gentle wrist-rest reminder notification after sustained typing (off by default).
+    #[serde(default)]
+    pub rest_reminder_enabled: bool,
+    /// Continuous active typing threshold in minutes before sending a rest reminder.
+    #[serde(default = "default_rest_mins")]
+    pub rest_reminder_mins: u32,
 }
 
 fn default_true() -> bool {
@@ -184,6 +228,73 @@ fn default_true() -> bool {
 
 fn default_daily_goal() -> u64 {
     5000
+}
+
+fn default_rest_mins() -> u32 {
+    45
+}
+
+pub fn default_device_id() -> String {
+    let raw = std::env::var("COMPUTERNAME")
+        .or_else(|_| std::env::var("HOSTNAME"))
+        .unwrap_or_else(|_| "my-pc".into());
+    sanitize_device_id(&raw)
+}
+
+pub fn sanitize_device_id(raw: &str) -> String {
+    let clean: String = raw
+        .trim()
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '-'
+            }
+        })
+        .take(32)
+        .collect();
+    let trimmed = clean.trim_matches('-');
+    if trimmed.is_empty() {
+        "my-pc".into()
+    } else {
+        trimmed.to_owned()
+    }
+}
+
+pub fn is_app_ignored(app: Option<&str>, ignored_apps: &[String]) -> bool {
+    let Some(app_name) = app else {
+        return false;
+    };
+    if ignored_apps.is_empty() {
+        return false;
+    }
+    let norm = normalize_app_token(app_name);
+    if norm.is_empty() {
+        return false;
+    }
+    ignored_apps.iter().any(|rule| {
+        let r = normalize_app_token(rule);
+        !r.is_empty() && norm == r
+    })
+}
+
+fn normalize_app_token(s: &str) -> String {
+    let lower = s.trim().to_ascii_lowercase();
+    lower
+        .strip_suffix(".exe")
+        .or_else(|| lower.strip_suffix(".app"))
+        .unwrap_or(&lower)
+        .to_owned()
+}
+
+pub fn parse_ignored_apps_csv(input: &str) -> Vec<String> {
+    input
+        .split([',', '，', ';', '\n'])
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+        .collect()
 }
 
 impl Default for AppSettings {
@@ -195,6 +306,11 @@ impl Default for AppSettings {
             track_apps: true,
             enable_global_shortcut: true,
             daily_goal: 5000,
+            ignored_apps: Vec::new(),
+            custom_data_dir: None,
+            device_id: default_device_id(),
+            rest_reminder_enabled: false,
+            rest_reminder_mins: 45,
         }
     }
 }
@@ -298,9 +414,15 @@ pub struct YearSummary {
 }
 
 /// In-memory store across all loaded years.
+///
+/// `local_years` holds only this device's records (persisted to `<year>-<device_id>.json`),
+/// while `years` holds the merged view of `local_years` plus all peer device files found
+/// in the data directory (for conflict-free multi-device sync via OneDrive/iCloud/Syncthing).
 pub struct StatsStore {
+    pub local_years: BTreeMap<i32, YearData>,
     pub years: BTreeMap<i32, YearData>,
     pub dirty_years: BTreeSet<i32>,
+    pub synced_source_files: usize,
     /// Rolling 60-second timestamps for live typing speed (KPM).
     recent_hits: VecDeque<Instant>,
 }
@@ -308,8 +430,33 @@ pub struct StatsStore {
 impl StatsStore {
     pub fn new(years: BTreeMap<i32, YearData>) -> Self {
         Self {
+            local_years: years.clone(),
             years,
             dirty_years: BTreeSet::new(),
+            synced_source_files: 1,
+            recent_hits: VecDeque::new(),
+        }
+    }
+
+    pub fn from_layers(
+        local_years: BTreeMap<i32, YearData>,
+        peer_files: Vec<YearData>,
+        synced_source_files: usize,
+    ) -> Self {
+        let mut merged = local_years.clone();
+        for peer in peer_files {
+            let yd = merged
+                .entry(peer.year)
+                .or_insert_with(|| YearData::new(peer.year));
+            for (date_k, rec) in peer.days {
+                yd.days.entry(date_k).or_default().merge_from(&rec);
+            }
+        }
+        Self {
+            local_years,
+            years: merged,
+            dirty_years: BTreeSet::new(),
+            synced_source_files,
             recent_hits: VecDeque::new(),
         }
     }
@@ -337,12 +484,27 @@ impl StatsStore {
     ) {
         let year = date.year();
         let key = date_key(date);
-        let year_data = self
+
+        let local_yd = self
+            .local_years
+            .entry(year)
+            .or_insert_with(|| YearData::new(year));
+        local_yd
+            .days
+            .entry(key.clone())
+            .or_default()
+            .record(hour, minute_of_day, event, track_apps);
+
+        let merged_yd = self
             .years
             .entry(year)
             .or_insert_with(|| YearData::new(year));
-        let day = year_data.days.entry(key).or_default();
-        day.record(hour, minute_of_day, event, track_apps);
+        merged_yd
+            .days
+            .entry(key)
+            .or_default()
+            .record(hour, minute_of_day, event, track_apps);
+
         self.dirty_years.insert(year);
     }
 

@@ -29,15 +29,17 @@
 - **年度日历热力图**：GitHub 风格全年 53×7 热力图，内置 4 套配色（森林绿 / 深海蓝 / 暖琥珀 / 星云紫），悬停预览、点击任意日期即可联动查看当日小时分布。
 - **24 小时活跃分布**：按每小时记录敲击次数与活跃分钟数，自动记录每日最早/最晚活跃时刻（如 `09:00 → 21:53`）以及峰值手速（键/分）。
 - **全键盘热力图 & A–Z 字母统计**：75% ANSI 比例键帽热力图（对数归一化配色），附带 A–Z 字母频次图（支持顺序/频次切换）、Top 10 高频按键、按键分类占比与左右手负载均衡度。
-- **快捷键 & 常用软件统计**：自动记录 `Ctrl+C` / `Cmd+C`、`Ctrl+V`、`Ctrl+Z`、`Ctrl+S`、`Alt+Tab` 等组合键；可选统计前景软件进程名（如 `Code.exe`、`chrome.exe`，绝不记录窗口标题）。
-- **年度报告 & 数据导出**：月度敲击趋势、周一至周日作息习惯、最长连续打卡天数、估算手指移动距离与 A4 页数换算；支持一键导出年度 CSV。
+- **快捷键、前景应用 & 游戏黑名单**：自动记录 `Ctrl+C` / `Cmd+C`、`Ctrl+V`、`Ctrl+Z`、`Ctrl+S`、`Alt+Tab` 等组合键；支持 **Windows 与 macOS** 前景应用统计（绝不记录窗口标题），并支持配置**忽略软件名单**防止玩游戏刷偏按键数据。
+- **年度报告、CSV & 年度长图 PNG 导出**：月度敲击趋势、周一至周日作息习惯、最长连续打卡、手指移动距离与 A4 页数换算；支持导出年度 CSV 以及**一键导出 2x 高清年度长图 PNG**。
+- **多设备零冲突同步目录**：可在设置中将同步目录选到 OneDrive / iCloud / Syncthing 文件夹，各设备按 `<年份>-<设备名>.json` 独立写入、启动自动合并汇总。
+- **久打护腕轻提醒**：可选开启（默认关闭），连续高频打字达到设定时长后发送安静的原生系统通知提醒活动手腕。
 - **内置 4 国语言（i18n）**：设置页一键实时切换 **简体中文 / English / 日本語 / 한국어**，主界面、图表月份星期与系统托盘菜单同步切换。
 - **手动版本更新 & 关于与权益**：设置页内置「版本与更新」（手动点击才查询 GitHub Releases，支持一键下载当前系统对应安装包）与「关于与权益声明」（MIT License 开源许可与用户数据权益）。
-- **静默托盘常驻 & 开机自启**：单实例运行，关闭窗口自动隐藏至托盘继续记录；任意界面按 **`Ctrl+Alt+K`** 随时呼出/隐藏；设置页一键开启开机静默自启（`--silent`）。
+- **静默托盘常驻 & 开机自启**：原生内嵌 `.ico`/`.icns` 图标，单实例运行，关闭窗口自动隐藏至托盘继续记录；任意界面按 **`Ctrl+Alt+K`** 随时呼出/隐藏；设置页一键开启开机静默自启（`--silent`）。
 
 <p align="center">
   <img src="docs/images/zh_year_light.png" width="49%" alt="年度键盘报告">
-  <img src="docs/images/ko_settings_light.png" width="49%" alt="多语言设置界面（韩语示例）">
+  <img src="docs/images/zh_poster_dark.png" width="49%" alt="一键导出年度长图 PNG">
 </p>
 
 ## 完全本地 · 0 后台联网承诺
@@ -66,7 +68,7 @@ Windows 11 x64 实测数据（`target/release/dazi.exe`，Rust 1.96 + CPUI 0.4.3
 
 - **Windows**：**无需管理员/UAC 授权**。全局键盘统计（`WH_KEYBOARD_LL`）与开机静默自启（写入当前用户 `HKCU\...\Run`）开箱即用。
 - **macOS**：使用只读监听 `CGEventTap`，首次启动需在 **系统设置 → 隐私与安全性 → 输入监控** 中勾选授权；开机自启通过 `~/Library/LaunchAgents/io.dazi.keytracker.plist` 实现。
-- **Linux**：基于 X11 `query_keymap`（无需 root 权限）；开机自启通过 `~/.config/autostart/dazi.desktop` 实现。
+- **Linux**：支持 **纯 Wayland 原生监听**（GNOME / KDE / Hyprland / Sway），只需将当前用户加入 `input` 组（`sudo usermod -aG input $USER` 后重新登录）即可直接读取 `/dev/input/event*`；若无该权限则自动降级为免权限的 X11 / XWayland `query_keymap`。开机自启通过 `~/.config/autostart/dazi.desktop` 实现。
 
 ## 从源码构建
 

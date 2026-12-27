@@ -1,4 +1,4 @@
-//! Atomic JSON persistence, settings storage, and CSV export.
+//! Atomic JSON persistence, multi-device file merging, custom sync directories, and CSV export.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -7,31 +7,57 @@ use std::path::{Path, PathBuf};
 
 use chrono::Local;
 
-use crate::model::{AppSettings, StatsStore, YearData};
+use crate::model::{AppSettings, StatsStore, YearData, sanitize_device_id};
 
 pub struct Storage {
-    root: PathBuf,
+    /// Local OS config directory (always stores `settings.json`, `exports/`, `updates/`).
+    config_root: PathBuf,
+    /// Active data directory where `<year>-<device_id>.json` files live (may be a synced folder).
     data_dir: PathBuf,
 }
 
 impl Storage {
     pub fn new() -> Self {
-        let root = resolve_data_root();
-        let data_dir = root.join("data");
+        let config_root = resolve_data_root();
+        let data_dir = config_root.join("data");
         let _ = fs::create_dir_all(&data_dir);
-        Self { root, data_dir }
+        Self {
+            config_root,
+            data_dir,
+        }
     }
 
-    pub fn root_dir(&self) -> &Path {
-        &self.root
+    pub fn apply_custom_data_dir(&mut self, custom: Option<&str>) {
+        let next = custom
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| self.config_root.join("data"));
+        let _ = fs::create_dir_all(&next);
+        self.data_dir = next;
+    }
+
+    pub fn config_root(&self) -> &Path {
+        &self.config_root
+    }
+
+    pub fn data_dir(&self) -> &Path {
+        &self.data_dir
+    }
+
+    pub fn exports_dir(&self) -> PathBuf {
+        let dir = self.config_root.join("exports");
+        let _ = fs::create_dir_all(&dir);
+        dir
     }
 
     pub fn settings_path(&self) -> PathBuf {
-        self.root.join("settings.json")
+        self.config_root.join("settings.json")
     }
 
-    pub fn year_path(&self, year: i32) -> PathBuf {
-        self.data_dir.join(format!("{year}.json"))
+    pub fn device_year_path(&self, year: i32, device_id: &str) -> PathBuf {
+        let safe = sanitize_device_id(device_id);
+        self.data_dir.join(format!("{year}-{safe}.json"))
     }
 
     pub fn load_settings(&self) -> AppSettings {
@@ -46,48 +72,69 @@ impl Storage {
         atomic_write(&self.settings_path(), json.as_bytes())
     }
 
-    pub fn load_all_years(&self) -> BTreeMap<i32, YearData> {
-        let mut map = BTreeMap::new();
+    /// Loads this device's own year files (`<year>-<device_id>.json`) for read/write
+    /// and merges all other `*.json` year files (peer devices + legacy `<year>.json`)
+    /// into a unified `StatsStore` with zero sync overwrite conflicts.
+    pub fn load_store(&self, device_id: &str) -> StatsStore {
+        let safe_id = sanitize_device_id(device_id);
+        let mut local_years = BTreeMap::new();
+        let mut peer_files = Vec::new();
+        let mut source_count = 0usize;
+
         let Ok(entries) = fs::read_dir(&self.data_dir) else {
-            return map;
+            return StatsStore::from_layers(local_years, peer_files, 0);
         };
+
         for entry in entries.flatten() {
             let path = entry.path();
             if path.extension().and_then(|e| e.to_str()) != Some("json") {
                 continue;
             }
-            if let Ok(content) = fs::read_to_string(&path)
-                && let Ok(yd) = serde_json::from_str::<YearData>(&content)
-            {
-                map.insert(yd.year, yd);
+            let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
+                continue;
+            };
+            let Ok(content) = fs::read_to_string(&path) else {
+                continue;
+            };
+            let Ok(yd) = serde_json::from_str::<YearData>(&content) else {
+                continue;
+            };
+
+            source_count += 1;
+            let expected_local = format!("{}-{safe_id}", yd.year);
+            if stem.eq_ignore_ascii_case(&expected_local) {
+                local_years.insert(yd.year, yd);
+            } else {
+                peer_files.push(yd);
             }
         }
-        map
+
+        StatsStore::from_layers(local_years, peer_files, source_count)
     }
 
-    pub fn flush_dirty(&self, store: &mut StatsStore) -> std::io::Result<()> {
+    pub fn flush_dirty(&self, store: &mut StatsStore, device_id: &str) -> std::io::Result<()> {
         if store.dirty_years.is_empty() {
             return Ok(());
         }
         let dirty: Vec<i32> = store.dirty_years.iter().copied().collect();
         for year in dirty {
-            if let Some(yd) = store.years.get(&year) {
+            if let Some(yd) = store.local_years.get(&year) {
                 let json = serde_json::to_string(yd).map_err(std::io::Error::other)?;
-                atomic_write(&self.year_path(year), json.as_bytes())?;
+                atomic_write(&self.device_year_path(year, device_id), json.as_bytes())?;
             }
             store.dirty_years.remove(&year);
         }
         Ok(())
     }
 
-    /// Exports a year's daily and hourly statistics to a UTF-8 CSV file (with BOM for Excel).
+    /// Exports a year's merged daily and hourly statistics to a UTF-8 CSV file (with BOM for Excel).
     pub fn export_year_csv(&self, store: &StatsStore, year: i32) -> std::io::Result<PathBuf> {
-        let export_dir = self.root.join("exports");
-        fs::create_dir_all(&export_dir)?;
+        let export_dir = self.exports_dir();
         let stamp = Local::now().format("%Y%m%d_%H%M%S");
         let path = export_dir.join(format!("dazi_{year}_{stamp}.csv"));
 
-        let mut buf = String::from("\u{FEFF}date,total,active_minutes,first_minute,last_minute,peak_kpm");
+        let mut buf =
+            String::from("\u{FEFF}date,total,active_minutes,first_minute,last_minute,peak_kpm");
         for h in 0..24 {
             buf.push_str(&format!(",h{h:02}"));
         }
@@ -123,23 +170,23 @@ impl Storage {
         Ok(path)
     }
 
-    pub fn open_folder(&self) {
-        #[cfg(windows)]
-        {
-            let _ = std::process::Command::new("explorer")
-                .arg(&self.root)
-                .spawn();
-        }
-        #[cfg(target_os = "macos")]
-        {
-            let _ = std::process::Command::new("open").arg(&self.root).spawn();
-        }
-        #[cfg(all(unix, not(target_os = "macos")))]
-        {
-            let _ = std::process::Command::new("xdg-open")
-                .arg(&self.root)
-                .spawn();
-        }
+    pub fn open_data_folder(&self) {
+        open_dir(&self.data_dir);
+    }
+}
+
+fn open_dir(dir: &Path) {
+    #[cfg(windows)]
+    {
+        let _ = std::process::Command::new("explorer").arg(dir).spawn();
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = std::process::Command::new("open").arg(dir).spawn();
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let _ = std::process::Command::new("xdg-open").arg(dir).spawn();
     }
 }
 
@@ -184,7 +231,6 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         file.sync_all()?;
     }
     if fs::rename(&tmp, path).is_err() {
-        // Fallback on Windows if target is momentarily busy
         fs::copy(&tmp, path)?;
         let _ = fs::remove_file(&tmp);
     }

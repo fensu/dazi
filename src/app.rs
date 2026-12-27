@@ -7,11 +7,13 @@ use std::time::{Duration, Instant};
 
 use chrono::{Datelike, Local, NaiveDate, Timelike};
 use cpui::{
-    App, AppControl, Appearance, Color, IconName, Options, Shortcut, Theme, Tone, Ui, Window,
+    App, AppControl, Appearance, Color, FileDialog, IconName, Options, Shortcut, Theme, Tone, Ui,
+    Window,
 };
 use cpui_desktop::{
     Event as ShortcutEvent, GlobalShortcuts, SingleInstance, Tray, TrayEvent, TrayItem, TrayMenu,
 };
+use cpui_notify::{Notification, Notifications};
 
 use crate::autostart;
 use crate::hook::HookHandle;
@@ -20,7 +22,9 @@ use crate::icon::app_icon;
 use crate::keys::{KeyCategory, short_display_name};
 use crate::model::{
     AggregatedStats, AppSettings, StatsStore, ThemeMode, format_minute_of_day, format_number,
+    is_app_ignored, parse_ignored_apps_csv, sanitize_device_id,
 };
+use crate::poster::export_annual_poster_png;
 use crate::storage::Storage;
 use crate::ui_charts::{
     draw_alphabet_chart, draw_hourly_chart, draw_labeled_bar_chart, draw_year_heatmap, heat_color,
@@ -69,6 +73,7 @@ pub struct DaziApp {
     instance: Option<SingleInstance>,
     tray: Option<Tray>,
     shortcuts: Option<GlobalShortcuts>,
+    notifications: Option<Notifications>,
     initialized: bool,
     start_silent: bool,
     tray_available: bool,
@@ -81,9 +86,16 @@ pub struct DaziApp {
     last_known_today: NaiveDate,
     sort_alphabet_by_freq: bool,
     autostart_enabled: bool,
+    ignored_apps_input: String,
+    device_id_input: String,
     status_notice: Option<(String, Instant)>,
+    last_poster_path: Option<PathBuf>,
     update_state: UpdateUiState,
     update_rx: Option<Receiver<UpdateOutcome>>,
+
+    // Continuous typing session tracker for optional wrist-rest reminders
+    session_start: Option<Instant>,
+    last_key_at: Option<Instant>,
 
     // Maintenance timestamps
     last_flush: Instant,
@@ -105,6 +117,8 @@ impl DaziApp {
     ) -> Self {
         let today = Local::now().date_naive();
         let today_total = store.day_count(today);
+        let ignored_apps_input = settings.ignored_apps.join(", ");
+        let device_id_input = settings.device_id.clone();
         Self {
             storage,
             store,
@@ -113,6 +127,7 @@ impl DaziApp {
             instance,
             tray: None,
             shortcuts: None,
+            notifications: None,
             initialized: false,
             start_silent,
             tray_available: false,
@@ -123,9 +138,14 @@ impl DaziApp {
             last_known_today: today,
             sort_alphabet_by_freq: false,
             autostart_enabled: autostart::is_enabled(),
+            ignored_apps_input,
+            device_id_input,
             status_notice: None,
+            last_poster_path: None,
             update_state: UpdateUiState::Idle,
             update_rx: None,
+            session_start: None,
+            last_key_at: None,
             last_flush: Instant::now(),
             last_tray_total: today_total,
             last_tray_paused: false,
@@ -180,10 +200,30 @@ impl DaziApp {
     }
 
     fn flush_now(&mut self) {
-        if let Err(err) = self.storage.flush_dirty(&mut self.store) {
+        if let Err(err) = self
+            .storage
+            .flush_dirty(&mut self.store, &self.settings.device_id)
+        {
             self.set_notice(format!("Save error: {err}"));
         }
         self.last_flush = Instant::now();
+    }
+
+    fn sync_resolve_app(&self) {
+        let need = self.settings.track_apps || !self.settings.ignored_apps.is_empty();
+        self.hook.set_resolve_app(need);
+    }
+
+    fn switch_data_dir(&mut self, custom: Option<String>) {
+        // Flush pending local writes to current directory before switching.
+        self.flush_now();
+        self.settings.custom_data_dir = custom;
+        self.storage
+            .apply_custom_data_dir(self.settings.custom_data_dir.as_deref());
+        self.store = self.storage.load_store(&self.settings.device_id);
+        let files = self.store.synced_source_files;
+        self.save_settings();
+        self.set_notice(self.settings.language.notice_dir_updated(files));
     }
 
     fn save_settings(&mut self) {
@@ -938,6 +978,36 @@ impl DaziApp {
             ui.heading(lang.year_report_title(self.selected_year));
             ui.spacer();
             if ui
+                .button(lang.btn_export_poster())
+                .icon(IconName::Download)
+                .small()
+                .primary()
+                .clicked()
+            {
+                let stamp = Local::now().format("%Y%m%d_%H%M%S");
+                let dest = self
+                    .storage
+                    .exports_dir()
+                    .join(format!("dazi_poster_{}_{stamp}.png", self.selected_year));
+                let theme = ui.theme();
+                match export_annual_poster_png(
+                    &self.store,
+                    self.selected_year,
+                    self.settings.palette,
+                    lang,
+                    self.settings.daily_goal,
+                    theme,
+                    dest,
+                ) {
+                    Ok(path) => {
+                        let p = path.display().to_string();
+                        self.last_poster_path = Some(path);
+                        self.set_notice(lang.notice_poster_exported(&p));
+                    }
+                    Err(err) => self.set_notice(format!("Poster error: {err}")),
+                }
+            }
+            if ui
                 .button("")
                 .icon(IconName::ChevronLeft)
                 .small()
@@ -957,6 +1027,24 @@ impl DaziApp {
                 self.selected_year += 1;
             }
         });
+
+        if let Some(poster_path) = self.last_poster_path.clone() {
+            let msg_opt = self.active_notice().map(str::to_owned);
+            if let Some(msg) = msg_opt {
+                ui.row().w_fill().items_center().gap(8).children(|ui| {
+                    ui.badge(&msg).success();
+                    if ui
+                        .button(lang.btn_reveal_download())
+                        .icon(IconName::History)
+                        .small()
+                        .outline()
+                        .clicked()
+                    {
+                        reveal_path(&poster_path);
+                    }
+                });
+            }
+        }
 
         // 4 Annual KPIs
         ui.grid_cols(4)
@@ -1211,7 +1299,7 @@ impl DaziApp {
                         .switch(&mut self.settings.track_apps, lang.switch_track_apps())
                         .changed()
                     {
-                        self.hook.set_track_apps(self.settings.track_apps);
+                        self.sync_resolve_app();
                         settings_changed = true;
                     }
 
@@ -1227,15 +1315,128 @@ impl DaziApp {
                         settings_changed = true;
                     }
 
+                    ui.separator();
+
+                    // Feature 6: Optional gentle wrist-rest reminder
+                    if ui
+                        .switch(
+                            &mut self.settings.rest_reminder_enabled,
+                            lang.switch_rest_reminder(),
+                        )
+                        .changed()
+                    {
+                        self.session_start = None;
+                        self.last_key_at = None;
+                        settings_changed = true;
+                    }
+                    if self.settings.rest_reminder_enabled {
+                        ui.column().w_fill().gap(4).children(|ui| {
+                            ui.text(lang.label_rest_interval(self.settings.rest_reminder_mins))
+                                .text_sm()
+                                .muted();
+                            let mut mins = self.settings.rest_reminder_mins.clamp(15, 120);
+                            if ui.slider(&mut mins, 15..=120).changed() {
+                                self.settings.rest_reminder_mins = mins;
+                                settings_changed = true;
+                            }
+                        });
+                    }
+
+                    ui.separator();
+
+                    // Feature 1: App Blacklist (e.g. games)
+                    ui.column().w_fill().gap(6).children(|ui| {
+                        ui.text(lang.label_ignored_apps()).text_sm();
+                        ui.row().w_fill().gap(6).items_center().children(|ui| {
+                            let inp = ui
+                                .text_input(&mut self.ignored_apps_input)
+                                .placeholder(lang.placeholder_ignored_apps())
+                                .w_fill()
+                                .response();
+                            let apply = ui.button(lang.btn_apply()).small().outline().clicked();
+                            if apply || inp.submitted() {
+                                self.settings.ignored_apps =
+                                    parse_ignored_apps_csv(&self.ignored_apps_input);
+                                self.ignored_apps_input = self.settings.ignored_apps.join(", ");
+                                self.sync_resolve_app();
+                                self.set_notice(
+                                    lang.notice_blacklist_saved(self.settings.ignored_apps.len()),
+                                );
+                                settings_changed = true;
+                            }
+                        });
+                    });
+
                     ui.text(lang.tray_close_tip()).text_sm().muted();
                 });
             });
 
-        // Data Management & Privacy Card
+        // Data Management, Multi-Device Sync & Privacy Card
+        if let Some([chosen]) = ui.file_dialog_result("sync_data_dir") {
+            let dir_str = chosen.to_string_lossy().into_owned();
+            self.switch_data_dir(Some(dir_str));
+        }
+
         ui.card().w_fill().gap(10).children(|ui| {
-            ui.heading(lang.settings_data_card());
-            let dir_str = self.storage.root_dir().display().to_string();
+            ui.row().w_fill().items_center().gap(8).children(|ui| {
+                ui.heading(lang.settings_data_card());
+                ui.spacer();
+                ui.badge(lang.sync_files_badge(self.store.synced_source_files));
+            });
+
+            let dir_str = self.storage.data_dir().display().to_string();
             ui.text(lang.label_data_dir(&dir_str)).text_sm().muted();
+
+            // Multi-device ID & folder picker row
+            ui.row().w_fill().gap(8).items_center().children(|ui| {
+                ui.text(lang.label_device_id()).text_sm();
+                let dev_inp = ui
+                    .text_input(&mut self.device_id_input)
+                    .w(180)
+                    .response();
+                if ui.button(lang.btn_apply()).small().outline().clicked() || dev_inp.submitted() {
+                    let clean = sanitize_device_id(&self.device_id_input);
+                    if clean != self.settings.device_id {
+                        self.flush_now();
+                        self.settings.device_id = clean.clone();
+                        self.device_id_input = clean;
+                        self.store = self.storage.load_store(&self.settings.device_id);
+                        settings_changed = true;
+                        self.set_notice(lang.notice_dir_updated(self.store.synced_source_files));
+                    }
+                }
+                ui.spacer();
+                if ui
+                    .button(lang.btn_choose_dir())
+                    .icon(IconName::Settings)
+                    .small()
+                    .outline()
+                    .clicked()
+                {
+                    let dlg = FileDialog::open_folder()
+                        .title(lang.btn_choose_dir())
+                        .directory(self.storage.data_dir());
+                    ui.show_file_dialog("sync_data_dir", dlg);
+                }
+                if self.settings.custom_data_dir.is_some()
+                    && ui.button(lang.btn_reset_dir()).small().ghost().clicked()
+                {
+                    self.switch_data_dir(None);
+                }
+                if ui
+                    .button(lang.btn_reload_dir())
+                    .icon(IconName::Refresh)
+                    .small()
+                    .ghost()
+                    .clicked()
+                {
+                    self.flush_now();
+                    self.store = self.storage.load_store(&self.settings.device_id);
+                    self.set_notice(lang.notice_dir_updated(self.store.synced_source_files));
+                }
+            });
+
+            ui.text(lang.sync_hint()).text_sm().muted();
 
             ui.row().gap(8).items_center().children(|ui| {
                 if ui
@@ -1267,7 +1468,7 @@ impl DaziApp {
                     .ghost()
                     .clicked()
                 {
-                    self.storage.open_folder();
+                    self.storage.open_data_folder();
                 }
             });
 
@@ -1420,7 +1621,7 @@ impl DaziApp {
                         && let (Some(url), Some(name)) =
                             (info.asset_url.clone(), info.asset_name.clone())
                     {
-                        let dest = self.storage.root_dir().join("updates").join(&name);
+                        let dest = self.storage.config_root().join("updates").join(&name);
                         self.update_state = UpdateUiState::Downloading(info);
                         self.update_rx = Some(spawn_download_asset(url, dest, ui.waker()));
                     }
@@ -1536,6 +1737,7 @@ impl App for DaziApp {
             }
 
             self.sync_global_shortcut(Some(waker.clone()));
+            self.notifications = Notifications::new("Dazi", waker.clone()).ok();
 
             if !self.start_silent || !self.tray_available {
                 app.open_window(Window::MAIN, self.main_window_options());
@@ -1552,12 +1754,59 @@ impl App for DaziApp {
             self.last_known_today = now_today;
         }
 
-        // Drain incoming keyboard events from the background hook thread.
+        // Drain incoming keyboard events from the background hook thread, applying app blacklist.
         let mut received = 0usize;
         let track_apps = self.settings.track_apps;
         while let Ok(ev) = self.hook.rx.try_recv() {
+            if is_app_ignored(ev.app_name.as_deref(), &self.settings.ignored_apps) {
+                continue;
+            }
             self.store.record_now(&ev, track_apps);
             received += 1;
+        }
+
+        // Feature 6: Continuous typing session tracking & gentle wrist-rest notification.
+        let now_inst = Instant::now();
+        if received > 0 {
+            let idle_break = self
+                .last_key_at
+                .is_none_or(|prev| now_inst.duration_since(prev) >= Duration::from_secs(5 * 60));
+            if idle_break {
+                self.session_start = Some(now_inst);
+            }
+            self.last_key_at = Some(now_inst);
+        } else if let Some(last) = self.last_key_at
+            && now_inst.duration_since(last) >= Duration::from_secs(5 * 60)
+        {
+            self.session_start = None;
+        }
+
+        if self.settings.rest_reminder_enabled
+            && let Some(start) = self.session_start
+        {
+            let threshold = Duration::from_secs(u64::from(self.settings.rest_reminder_mins.max(15)) * 60);
+            if now_inst.duration_since(start) >= threshold {
+                if let Some(ref notif) = self.notifications {
+                    let lang = self.settings.language;
+                    let n = Notification::new(lang.rest_notify_title())
+                        .body(lang.rest_notify_body(self.settings.rest_reminder_mins))
+                        .silent(true);
+                    let _ = notif.send("wrist-rest", n);
+                }
+                // Reset session timer so the next reminder waits a full interval.
+                self.session_start = Some(now_inst);
+            }
+        }
+
+        // Bring window forward if user clicked our notification.
+        if let Some(ref notif) = self.notifications
+            && !notif.clicked().is_empty()
+        {
+            if app.windows().contains(&Window::MAIN) {
+                app.focus_window(Window::MAIN);
+            } else {
+                app.open_window(Window::MAIN, self.main_window_options());
+            }
         }
 
         // Poll manual update check / download result if active.
@@ -1859,6 +2108,24 @@ mod tests {
             if let Some(ref dir) = dump_dir {
                 write_bmp(&dir.join(format!("{name}.bmp")), snap.width, snap.height, &snap.pixels);
             }
+        }
+
+        // Also test annual poster PNG export end-to-end!
+        if let Some(ref dir) = dump_dir {
+            let settings = AppSettings::default();
+            let (_, dark) = DaziApp::build_themes(&settings);
+            let poster_path = dir.join("zh_poster_dark.png");
+            export_annual_poster_png(
+                &store,
+                Local::now().date_naive().year(),
+                settings.palette,
+                Language::Zh,
+                settings.daily_goal,
+                dark,
+                poster_path.clone(),
+            )
+            .expect("export annual poster PNG");
+            assert!(poster_path.exists());
         }
     }
 }

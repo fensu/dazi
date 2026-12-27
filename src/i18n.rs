@@ -1638,4 +1638,165 @@ impl Language {
             Language::Ko => "GitHub 저장소",
         }
     }
+
+    // ---- Feature 1: App Blacklist ----
+
+    pub fn label_ignored_apps(self) -> &'static str {
+        match self {
+            Language::Zh => "忽略软件名单（如游戏防误计，逗号分隔）",
+            Language::En => "Ignored apps (e.g. games, comma-separated)",
+            Language::Ja => "除外アプリ（ゲーム等の誤計測防止・カンマ区切り）",
+            Language::Ko => "제외할 앱 목록 (게임 등, 쉼표로 구분)",
+        }
+    }
+
+    pub fn placeholder_ignored_apps(self) -> &'static str {
+        match self {
+            Language::Zh => "例如: cs2.exe, GenshinImpact.exe, Valorant",
+            Language::En => "e.g. cs2.exe, GenshinImpact.exe, Dota2",
+            Language::Ja => "例: cs2.exe, GenshinImpact.exe, Steam",
+            Language::Ko => "예: cs2.exe, GenshinImpact.exe, League",
+        }
+    }
+
+    pub fn btn_apply(self) -> &'static str {
+        match self {
+            Language::Zh => "应用",
+            Language::En => "Apply",
+            Language::Ja => "適用",
+            Language::Ko => "적용",
+        }
+    }
+
+    pub fn notice_blacklist_saved(self, count: usize) -> String {
+        match self {
+            Language::Zh => format!("已更新忽略名单（共 {count} 项）"),
+            Language::En => format!("Ignored apps updated ({count} rules)"),
+            Language::Ja => format!("除外リストを更新しました（{count} 件）"),
+            Language::Ko => format!("제외 목록이 저장되었습니다 ({count}개)"),
+        }
+    }
+
+    // ---- Feature 3: Multi-device Sync & Custom Data Dir ----
+
+    pub fn label_device_id(self) -> &'static str {
+        match self {
+            Language::Zh => "本机设备标识",
+            Language::En => "Device ID",
+            Language::Ja => "デバイス名",
+            Language::Ko => "기기 식별자",
+        }
+    }
+
+    pub fn sync_files_badge(self, files: usize) -> String {
+        match self {
+            Language::Zh => format!("已加载 {files} 份数据文件"),
+            Language::En => format!("{files} data file(s) merged"),
+            Language::Ja => format!("{files} 件のデータ読込済"),
+            Language::Ko => format!("데이터 파일 {files}개 병합됨"),
+        }
+    }
+
+    pub fn btn_choose_dir(self) -> &'static str {
+        match self {
+            Language::Zh => "选择同步目录...",
+            Language::En => "Choose Sync Folder...",
+            Language::Ja => "同期フォルダを選択...",
+            Language::Ko => "동기화 폴더 선택...",
+        }
+    }
+
+    pub fn btn_reset_dir(self) -> &'static str {
+        match self {
+            Language::Zh => "恢复默认目录",
+            Language::En => "Reset Default",
+            Language::Ja => "デフォルトに戻す",
+            Language::Ko => "기본 경로 복원",
+        }
+    }
+
+    pub fn btn_reload_dir(self) -> &'static str {
+        match self {
+            Language::Zh => "重新加载同步数据",
+            Language::En => "Reload Synced Data",
+            Language::Ja => "データを再読込",
+            Language::Ko => "동기화 데이터 다시 읽기",
+        }
+    }
+
+    pub fn sync_hint(self) -> &'static str {
+        match self {
+            Language::Zh => "多设备同步提示：将数据目录选到 OneDrive / iCloud / Syncthing 同步目录，各设备按 <年份>-<设备名>.json 独立写入、打开自动合并，零冲突。",
+            Language::En => "Multi-device tip: Point the data folder to OneDrive / iCloud / Syncthing. Each machine writes <year>-<device>.json separately and merges automatically without conflicts.",
+            Language::Ja => "複数端末同期：保存先を OneDrive / iCloud / Syncthing 等に設定すると、<年>-<デバイス名>.json で競合なく自動統合されます。",
+            Language::Ko => "다중 기기 동기화: OneDrive / iCloud / Syncthing 폴더를 지정하면 기기별 <연도>-<기기명>.json으로 충돌 없이 자동 병합됩니다.",
+        }
+    }
+
+    pub fn notice_dir_updated(self, files: usize) -> String {
+        match self {
+            Language::Zh => format!("已切换数据目录并合并 {files} 份历史记录"),
+            Language::En => format!("Data folder updated ({files} files merged)"),
+            Language::Ja => format!("保存先を更新しました（{files} 件統合）"),
+            Language::Ko => format!("데이터 폴더를 변경했습니다 ({files}개 파일 병합)"),
+        }
+    }
+
+    // ---- Feature 6: Rest Reminder ----
+
+    pub fn switch_rest_reminder(self) -> &'static str {
+        match self {
+            Language::Zh => "久打护腕轻提醒（静默系统通知）",
+            Language::En => "Gentle wrist-rest reminder (quiet notification)",
+            Language::Ja => "長時間タイピング休憩リマインダー（静音通知）",
+            Language::Ko => "장시간 타이핑 휴식 알림 (조용한 시스템 알림)",
+        }
+    }
+
+    pub fn label_rest_interval(self, mins: u32) -> String {
+        match self {
+            Language::Zh => format!("连续活跃提醒间隔：{mins} 分钟"),
+            Language::En => format!("Remind after {mins} min of continuous typing"),
+            Language::Ja => format!("連続タイピング通知間隔：{mins} 分"),
+            Language::Ko => format!("연속 타이핑 알림 간격: {mins}분"),
+        }
+    }
+
+    pub fn rest_notify_title(self) -> &'static str {
+        match self {
+            Language::Zh => "打字记 · 护腕提醒",
+            Language::En => "Dazi · Time for a Quick Break",
+            Language::Ja => "打字記 · 休憩のお知らせ",
+            Language::Ko => "다지 · 잠시 쉬어가세요",
+        }
+    }
+
+    pub fn rest_notify_body(self, mins: u32) -> String {
+        match self {
+            Language::Zh => format!("你已经连续活跃打字 {mins} 分钟了，活动一下手腕、看看远处吧。"),
+            Language::En => format!("You've been typing steadily for {mins} minutes. Stretch your wrists and rest your eyes."),
+            Language::Ja => format!("{mins} 分間連続でタイピングしています。手首をほぐして少し目を休めましょう。"),
+            Language::Ko => format!("{mins}분 동안 연속으로 타이핑했습니다. 손목을 풀고 잠시 눈을 쉬어주세요."),
+        }
+    }
+
+    // ---- Feature 7: Annual Poster PNG ----
+
+    pub fn btn_export_poster(self) -> &'static str {
+        match self {
+            Language::Zh => "导出年度长图 (PNG)",
+            Language::En => "Export Annual Poster (PNG)",
+            Language::Ja => "年間ポスターを PNG 保存",
+            Language::Ko => "연간 포스터 PNG 저장",
+        }
+    }
+
+    pub fn notice_poster_exported(self, path: &str) -> String {
+        match self {
+            Language::Zh => format!("年度长图已保存：{path}"),
+            Language::En => format!("Annual poster saved: {path}"),
+            Language::Ja => format!("年間ポスターを保存しました：{path}"),
+            Language::Ko => format!("연간 포스터가 저장되었습니다: {path}"),
+        }
+    }
 }
