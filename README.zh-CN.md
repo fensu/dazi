@@ -82,3 +82,13 @@ cargo build --release
 # 静默启动到系统托盘
 ./target/release/dazi --silent
 ```
+
+## 致谢与社区支持
+
+- [LINUX DO](https://linux.do) — 感谢 LINUX DO 社区的支持与分享氛围。
+- [CPUI](https://github.com/DEEIX-AI/cpui) — 轻量级纯 CPU 渲染 Rust 原生桌面 UI 框架。
+
+## 开源协议
+
+基于 [MIT License](LICENSE) 开源。
+

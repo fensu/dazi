@@ -78,6 +78,7 @@ pub struct DaziApp {
     scope: ScopeRange,
     selected_year: i32,
     selected_date: NaiveDate,
+    last_known_today: NaiveDate,
     sort_alphabet_by_freq: bool,
     autostart_enabled: bool,
     status_notice: Option<(String, Instant)>,
@@ -119,6 +120,7 @@ impl DaziApp {
             scope: ScopeRange::SelectedDay,
             selected_year: today.year(),
             selected_date: today,
+            last_known_today: today,
             sort_alphabet_by_freq: false,
             autostart_enabled: autostart::is_enabled(),
             status_notice: None,
@@ -1540,6 +1542,16 @@ impl App for DaziApp {
             }
         }
 
+        // Handle midnight rollover: if user was viewing "today", advance automatically.
+        let now_today = Local::now().date_naive();
+        if now_today != self.last_known_today {
+            if self.selected_date == self.last_known_today {
+                self.selected_date = now_today;
+                self.selected_year = now_today.year();
+            }
+            self.last_known_today = now_today;
+        }
+
         // Drain incoming keyboard events from the background hook thread.
         let mut received = 0usize;
         let track_apps = self.settings.track_apps;
@@ -1660,6 +1672,12 @@ impl App for DaziApp {
             self.flush_now();
             app.quit();
         }
+    }
+}
+
+impl Drop for DaziApp {
+    fn drop(&mut self) {
+        self.flush_now();
     }
 }
 

@@ -83,3 +83,13 @@ cargo build --release
 # Run silently in the system tray
 ./target/release/dazi --silent
 ```
+
+## Acknowledgements & Community
+
+- [LINUX DO](https://linux.do) — Thanks to the LINUX DO community for inspiration and support.
+- [CPUI](https://github.com/DEEIX-AI/cpui) — Lightweight CPU-rendered native UI framework for Rust.
+
+## License
+
+Licensed under the [MIT License](LICENSE).
+
